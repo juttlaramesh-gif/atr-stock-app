@@ -3,9 +3,9 @@ import yfinance as yf
 import pandas as pd
 import numpy as np
 
-st.set_page_config(page_title="Ramesh Pre-Breakout Screener", page_icon="🎯", layout="wide")
-st.title("🎯 NSE Low-Price Pre-Breakout Screener")
-st.markdown("**లక్ష్యం:** బ్రేక్అవుట్ అయిపోయినవి కాకుండా, **బ్రేక్అవుట్‌కు 1%–5% ముందు (తక్కువ ధరలో)** సిద్ధంగా ఉన్న స్టాక్స్ పట్టడం.")
+st.set_page_config(page_title="Ramesh Pro ATR Screener", page_icon="🎯", layout="wide")
+st.title("🎯 NSE Precision ATR & Fresh SuperTrend Screener")
+st.markdown("**నియమం:** `5M ATR < 20M ATR` (పూర్తయిన నెల ప్రకారం) + **200 EMA పైన** + **ఇప్పుడే గ్రీన్ లోకి మారిన SuperTrend (1–5 రోజులు)** + **వాల్యూమ్ సపోర్ట్**.")
 
 STOCKS = [
     "RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "INFY.NS", "ICICIBANK.NS", "HINDUNILVR.NS",
@@ -34,85 +34,111 @@ STOCKS = [
     "FORTIS.NS", "ZYDUSLIFE.NS", "GLENMARK.NS", "LAURUSLABS.NS", "JUBLFOOD.NS", "PAGEIND.NS"
 ]
 
-def calculate_atr(df, period):
+# Wilder's RMA (అసలు చార్ట్‌లతో 100% కలిసే ATR ఫార్ములా)
+def calculate_wilder_atr(df, period):
     tr = pd.concat([
         df['High'] - df['Low'],
         (df['High'] - df['Close'].shift()).abs(),
         (df['Low'] - df['Close'].shift()).abs()
     ], axis=1).max(axis=1)
-    return tr.rolling(window=period).mean()
+    return tr.ewm(alpha=1/period, adjust=False).mean()
 
+# ఖచ్చితమైన SuperTrend ఫార్ములా
 def calc_st(df, p=10, m=3):
     hl2 = (df['High'] + df['Low']) / 2
-    atr = calculate_atr(df, p).bfill()
+    atr = calculate_wilder_atr(df, p)
     ub = (hl2 + m * atr).values.copy()
     lb = (hl2 - m * atr).values.copy()
     cl = df['Close'].values
     up = np.ones(len(df), dtype=bool)
+    
     for i in range(1, len(df)):
-        if cl[i] > ub[i-1]: up[i] = True
-        elif cl[i] < lb[i-1]: up[i] = False
+        if cl[i] > ub[i-1]:
+            up[i] = True
+        elif cl[i] < lb[i-1]:
+            up[i] = False
         else:
             up[i] = up[i-1]
-            if up[i] and lb[i] < lb[i-1]: lb[i] = lb[i-1]
-            if not up[i] and ub[i] > ub[i-1]: ub[i] = ub[i-1]
-    return up
+            if up[i] and lb[i] < lb[i-1]:
+                lb[i] = lb[i-1]
+            if not up[i] and ub[i] > ub[i-1]:
+                ub[i] = ub[i-1]
+    return up, lb
 
-if st.button("🎯 తక్కువ ధరలో ఉన్న స్టాక్స్ పట్టండి (Scan Pre-Breakout)", type="primary"):
-    with st.spinner("డేటా చెక్ అవుతోంది..."):
+if st.button("🚀 స్కాన్ చేయండి (Scan Exact Setup)", type="primary"):
+    with st.spinner("డేటా లెక్కిస్తోంది..."):
         data_m = yf.download(STOCKS, period="3y", interval="1mo", group_by='ticker', progress=False, threads=True, auto_adjust=True)
-        data_d = yf.download(STOCKS, period="6mo", interval="1d", group_by='ticker', progress=False, threads=True, auto_adjust=True)
+        data_d = yf.download(STOCKS, period="1y", interval="1d", group_by='ticker', progress=False, threads=True, auto_adjust=True)
         
     results = []
     for symbol in STOCKS:
         try:
-            df = data_m[symbol][['High', 'Low', 'Close']].dropna()
-            if len(df) < 21: continue
-                
-            atr_5 = round(float(calculate_atr(df, 5).iloc[-1]), 2)
-            atr_20 = round(float(calculate_atr(df, 20).iloc[-1]), 2)
-            breakout_level = round(float(df['High'].rolling(window=5).max().shift(1).iloc[-1]), 2)
-            current_price = round(float(df['Close'].iloc[-1]), 2)
+            dfm = data_m[symbol][['High', 'Low', 'Close']].dropna()
+            if len(dfm) < 22:
+                continue
             
-            if pd.isna(atr_5) or pd.isna(atr_20) or pd.isna(breakout_level) or breakout_level == 0: continue
+            # పూర్తయిన చివరి నెల (-2) ఆధారంగా ATR లెక్కింపు (అసంపూర్ణ నెల తప్పు లేకుండా)
+            atr_5 = round(float(calculate_wilder_atr(dfm, 5).iloc[-2]), 2)
+            atr_20 = round(float(calculate_wilder_atr(dfm, 20).iloc[-2]), 2)
+            breakout_level = round(float(dfm['High'].iloc[-6:-1].max()), 2)
+            
+            dfd = data_d[symbol][['High', 'Low', 'Close', 'Volume']].dropna()
+            if len(dfd) < 200:
+                continue
+                
+            current_price = round(float(dfd['Close'].iloc[-1]), 2)
+            ema_200 = float(dfd['Close'].ewm(span=200, adjust=False).mean().iloc[-1])
+            
+            if pd.isna(atr_5) or pd.isna(atr_20) or breakout_level == 0:
+                continue
 
             diff_pct = round(((current_price - breakout_level) / breakout_level) * 100, 2)
 
-            # కీలక నియమం: 5M ATR < 20M ATR మరియు ధర బ్రేక్అవుట్ కంటే 0% నుండి 6% తక్కువగా ఉండాలి (ఇంకా దాటకూడదు)
-            if atr_5 < atr_20 and (-6.0 <= diff_pct <= 0.5):
-                dfd = data_d[symbol][['High', 'Low', 'Close']].dropna()
-                if len(dfd) < 25: continue
+            # 1. 5M ATR < 20M ATR (కదలిక కుచించుకుపోయింది)
+            # 2. ధర 200 EMA పైన (బలమైన అప్‌ట్రెండ్)
+            # 3. బ్రేక్అవుట్ కంటే 10% కింద నుండి 1% పైన లోపు (లో ప్రైస్ ఎంట్రీ జోన్)
+            if atr_5 < atr_20 and current_price > ema_200 and (-10.0 <= diff_pct <= 1.0):
+                up, lb = calc_st(dfd, 10, 3)
                 
-                up = calc_st(dfd, 10, 3)
-                sma20 = float(dfd['Close'].rolling(20).mean().iloc[-1])
-                
-                # డైలీ SuperTrend గ్రీన్ ఉండి + ధర 20 SMA పైన ఉంటేనే (అంటే పైకి వెళ్ళడానికి రెడీగా ఉంటేనే)
-                if up[-1] and current_price > sma20:
+                if up[-1]:
                     days = 0
                     for v in reversed(up):
                         if v: days += 1
                         else: break
                     
-                    st_signal = "🔥 1వ గ్రీన్ (బెస్ట్ ఎంట్రీ)" if days == 1 else ("⚡ 2వ గ్రీన్" if days == 2 else f"🟢 గ్రీన్ ({days} రోజులు)")
-                    
-                    results.append({
-                        "స్టాక్": symbol.replace(".NS", ""),
-                        "ప్రస్తుత ధర (Buy)": current_price,
-                        "బ్రేక్అవుట్ లెవెల్": breakout_level,
-                        "బ్రేక్అవుట్‌కు దూరం (%)": diff_pct,
-                        "SuperTrend సిగ్నల్": st_signal,
-                        "స్టాప్ లాస్": round(current_price - (0.5 * atr_5), 2),
-                        "టార్గెట్ 1": round(breakout_level + atr_20, 2),
-                        "టార్గెట్ 2": round(breakout_level + (1.5 * atr_20), 2)
-                    })
+                    # కేవలం ఇప్పుడే (1 నుండి 5 రోజుల్లో) గ్రీన్ లోకి తిరిగినవి మాత్రమే!
+                    if days <= 5:
+                        vol_today = float(dfd['Volume'].iloc[-1])
+                        vol_avg20 = float(dfd['Volume'].rolling(20).mean().iloc[-1])
+                        vol_status = "📈 హై వాల్యూమ్" if vol_today > vol_avg20 else "📊 నార్మల్ వాల్యూమ్"
+                        
+                        st_signal = "🔥 1వ గ్రీన్ (ఈరోజే)" if days == 1 else ("⚡ 2వ గ్రీన్" if days == 2 else f"🟢 {days}వ రోజు గ్రీన్")
+                        st_sl = round(float(lb[-1]), 2)
+                        
+                        results.append({
+                            "స్టాక్": symbol.replace(".NS", ""),
+                            "ప్రస్తుత ధర (Buy)": current_price,
+                            "5M బ్రేక్అవుట్": breakout_level,
+                            "తేడా (%)": diff_pct,
+                            "SuperTrend": st_signal,
+                            "వాల్యూమ్": vol_status,
+                            "స్టాప్ లాస్ (ST)": st_sl,
+                            "టార్గెట్ 1": round(breakout_level + atr_20, 2),
+                            "టార్గెట్ 2": round(breakout_level + (1.5 * atr_20), 2)
+                        })
         except Exception:
             pass
 
     result_df = pd.DataFrame(results)
     if not result_df.empty:
-        # బ్రేక్అవుట్‌కు అతి దగ్గరగా ఉన్నవి పైన కనిపిస్తాయి
-        result_df = result_df.sort_values(by="బ్రేక్అవుట్‌కు దూరం (%)", ascending=False)
-        st.success(f"బ్రేక్అవుట్‌కు సిద్ధంగా ఉన్న {len(result_df)} లో-ప్రైస్ స్టాక్స్ దొరికాయి!")
+        result_df = result_df.sort_values(by="తేడా (%)", ascending=False)
+        st.success(f"ఖచ్చితమైన టెక్నికల్ నియమాలకు సరిపోయే {len(result_df)} స్టాక్స్ దొరికాయి!")
         st.dataframe(result_df, use_container_width=True, hide_index=True)
+        st.download_button(
+            "📥 Excel డౌన్‌లోడ్ చేయండి",
+            data=result_df.to_csv(index=False).encode('utf-8-sig'),
+            file_name="NSE_Precision_Screener.csv",
+            mime="text/csv"
+        )
     else:
-        st.warning("ప్రస్తుతం ఈ నియమాలకు సరిపోయే స్టాక్స్ లేవు.")
+        st.warning("ప్రస్తుతం ఈ నియమాలకు సరిపోయే ఫ్రెష్ గ్రీన్ స్టాక్స్ లేవు.")
