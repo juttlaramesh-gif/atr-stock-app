@@ -5,11 +5,11 @@ import numpy as np
 import urllib.request
 import io
 
-st.set_page_config(page_title="Ramesh 10th Candle Bullish/Bearish & 2Y History", page_icon="🎯", layout="wide")
-st.title("🎯 NSE 10th Candle (Bullish/Bearish) + 2-Year History Analyzer")
-st.markdown("**అసలు సూత్రం:** **గత నెల 10th క్యాండిల్ పైన = బుల్లిష్ (Bullish)** | **కింద = బేరిష్ (Bearish)**. గత నెల 10th పైన ఉండి, ఈ నెల 10th క్యాండిల్ పైన బ్రేక్అవుట్ ఇచ్చే స్టాక్స్.")
+st.set_page_config(page_title="Ramesh 10th Candle LOW-PRICE Catcher", page_icon="🎯", layout="wide")
+st.title("🎯 NSE 10th Candle LOW-PRICE Bounce Screener (రోజు కనిపించదు - కేవలం లో ఎంట్రీ రోజు మాత్రమే!)")
+st.markdown("**అసలు సూత్రం:** స్టాక్ **10th క్యాండిల్ జోన్ / లో ప్రైస్ దగ్గర** సపోర్ట్ తీసుకుని, నిన్నటి రెడ్/సైడ్‌వేస్ క్యాండిల్ తర్వాత **సరిగ్గా ఈరోజే నిన్నటి హై పైన గ్రీన్ క్యాండిల్‌తో పైకి తిరిగినవి మాత్రమే**.")
 
-tab1, tab2 = st.tabs(["🚀 1. లైవ్ 10th క్యాండిల్ స్కానర్ (Nifty 500)", "📊 2. గత 2 సంవత్సరాల చరిత్ర (Backtest History)"])
+scan_500 = st.checkbox("🌐 మొత్తం Nifty 500 స్టాక్స్ స్కాన్ చేయి (500 Stocks)", value=True)
 
 BACKUP_STOCKS = [
     "RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "INFY.NS", "ICICIBANK.NS", "HINDUNILVR.NS",
@@ -53,135 +53,112 @@ def get_nifty500_symbols():
         pass
     return BACKUP_STOCKS
 
-# --- TAB 1: LIVE SCANNER ---
-with tab1:
-    c1, c2 = st.columns(2)
-    with c1:
-        scan_500 = st.checkbox("🌐 మొత్తం Nifty 500 స్టాక్స్ స్కాన్ చేయి", value=True)
-    with c2:
-        only_green = st.checkbox("🟢 ఈరోజు గ్రీన్ క్యాండిల్ మాత్రమే (No Red Candle)", value=True)
+if st.button("🎯 లో-ప్రైస్ (Low Entry) 10th క్యాండిల్ స్టాక్స్ పట్టండి", type="primary"):
+    stock_list = get_nifty500_symbols() if scan_500 else BACKUP_STOCKS
+    with st.spinner(f"మొత్తం {len(stock_list)} స్టాక్స్‌లో లో-ప్రైస్ బౌన్స్ స్టాక్స్ వెతుకుతోంది..."):
+        data_m = yf.download(stock_list, period="3y", interval="1mo", group_by='ticker', progress=False, threads=True, auto_adjust=True)
+        data_d = yf.download(stock_list, period="6mo", interval="1d", group_by='ticker', progress=False, threads=True, auto_adjust=True)
+        
+    results = []
+    for symbol in stock_list:
+        try:
+            if symbol not in data_m or symbol not in data_d:
+                continue
+                
+            dfm = data_m[symbol][['High', 'Low', 'Close']].dropna()
+            dfd = data_d[symbol][['Open', 'High', 'Low', 'Close', 'Volume']].dropna()
+            if len(dfm) < 22 or len(dfd) < 40:
+                continue
 
-    if st.button("🚀 10th క్యాండిల్ బుల్లిష్ స్టాక్స్ స్కాన్ చేయండి", type="primary"):
-        stock_list = get_nifty500_symbols() if scan_500 else BACKUP_STOCKS
-        with st.spinner(f"మొత్తం {len(stock_list)} స్టాక్స్‌లో గత & ప్రస్తుత 10th క్యాండిల్స్ పరిశీలిస్తోంది..."):
-            data_m = yf.download(stock_list, period="3y", interval="1mo", group_by='ticker', progress=False, threads=True, auto_adjust=True)
-            data_d = yf.download(stock_list, period="6mo", interval="1d", group_by='ticker', progress=False, threads=True, auto_adjust=True)
+            tr_m = pd.concat([
+                dfm['High'] - dfm['Low'],
+                (dfm['High'] - dfm['Close'].shift()).abs(),
+                (dfm['Low'] - dfm['Close'].shift()).abs()
+            ], axis=1).max(axis=1)
             
-        results = []
-        for symbol in stock_list:
-            try:
-                if symbol not in data_m or symbol not in data_d:
-                    continue
-                    
-                dfm = data_m[symbol][['High', 'Low', 'Close']].dropna()
-                dfd = data_d[symbol][['Open', 'High', 'Low', 'Close', 'Volume']].dropna()
-                if len(dfm) < 22 or len(dfd) < 40:
-                    continue
+            d_a5 = float(tr_m.iloc[-6:-1].mean())
+            d_a20 = float(tr_m.iloc[-21:-1].mean())
+            prev_m_close = float(dfm['Close'].iloc[-2])
 
-                tr_m = pd.concat([
-                    dfm['High'] - dfm['Low'],
-                    (dfm['High'] - dfm['Close'].shift()).abs(),
-                    (dfm['Low'] - dfm['Close'].shift()).abs()
-                ], axis=1).max(axis=1)
+            current_price = round(float(dfd['Close'].iloc[-1]), 2)
+            today_open = round(float(dfd['Open'].iloc[-1]), 2)
+            today_low = round(float(dfd['Low'].iloc[-1]), 2)
+            
+            prev_open = float(dfd['Open'].iloc[-2])
+            prev_close = float(dfd['Close'].iloc[-2])
+            prev_high = float(dfd['High'].iloc[-2])
+            prev_low = float(dfd['Low'].iloc[-2])
+
+            # 1. సరిగ్గా ఈరోజే పైకి తిరిగి ఉండాలి (నిన్న రెడ్ క్యాండిల్ లేదా సైడ్‌వేస్ ఉండి, ఈరోజు నిన్నటి హై పైన గ్రీన్ క్లోజ్!)
+            # దీనివల్ల ఆ స్టాక్ రోజూ కనిపించదు - కేవలం తిరిగే ఒక్క రోజు మాత్రమే కనిపిస్తుంది!
+            yesterday_was_dip = (prev_close <= prev_open) or (prev_close < float(dfd['Close'].iloc[-3]))
+            today_fresh_turn = (current_price > today_open) and (current_price > prev_high)
+            
+            if not (yesterday_was_dip and today_fresh_turn):
+                continue
+
+            # Prev Range at Open Lines
+            half_range = (prev_high - prev_low) / 2.0
+            proj_high = round(today_open + half_range, 2)
+            proj_low = round(today_open - half_range, 2)
+
+            dfd_periods = dfd.index.to_period('M')
+            unique_months = dfd_periods.unique()
+            if len(unique_months) < 2:
+                continue
+
+            curr_m_df = dfd[dfd_periods == unique_months[-1]]
+            prev_m_df = dfd[dfd_periods == unique_months[-2]]
+
+            if len(prev_m_df) < 10:
+                continue
+
+            # ఏ 10th క్యాండిల్ రిఫరెన్స్ తీసుకోవాలి? (10వ రోజు దాటితే ఈ నెలది, లేదంటే గత నెలది)
+            if len(curr_m_df) >= 10:
+                ref_10th_high = round(float(curr_m_df['High'].iloc[9]), 2)
+                ref_10th_low = round(float(curr_m_df['Low'].iloc[9]), 2)
+                ref_label = "ఈ నెల 10th"
+            else:
+                ref_10th_high = round(float(prev_m_df['High'].iloc[9]), 2)
+                ref_10th_low = round(float(prev_m_df['Low'].iloc[9]), 2)
+                ref_label = "గత నెల 10th"
+
+            # 2. లో ప్రైస్ (LOW PRICE) కండిషన్:
+            # స్టాక్ ధర 10th Low కిందకు పడిపోకుండా (సపోర్ట్ తీసుకుని), 10th High కంటే కేవలం 0% నుండి 3% లోపు (అతి తక్కువ ధరలో!) ఉండాలి!
+            if current_price < ref_10th_low:
+                continue
                 
-                d_a5 = float(tr_m.iloc[-6:-1].mean())
-                d_a20 = float(tr_m.iloc[-21:-1].mean())
-                prev_m_close = float(dfm['Close'].iloc[-2])
+            dist_from_10th_high = round(((current_price - ref_10th_high) / ref_10th_high) * 100, 2)
+            
+            # 10th High కంటే 3% కంటే ఎక్కువ పెరిగిపోయినవి రావు! కేవలం లో ప్రైస్ దగ్గర ఉన్నవి మాత్రమే!
+            if not (-2.0 <= dist_from_10th_high <= 3.0):
+                continue
 
-                current_price = round(float(dfd['Close'].iloc[-1]), 2)
-                today_open = round(float(dfd['Open'].iloc[-1]), 2)
-                prev_close = round(float(dfd['Close'].iloc[-2]), 2)
-                prev_high = float(dfd['High'].iloc[-2])
-                prev_low = float(dfd['Low'].iloc[-2])
+            # 10th ATR టార్గెట్
+            m_high_now = float(curr_m_df['High'].max())
+            m_low_now = float(curr_m_df['Low'].min())
+            monthly_tr = max(m_high_now, prev_m_close) - min(m_low_now, prev_m_close)
+            exp_r = d_a20 if d_a5 < (d_a20 * 0.75) else max(d_a5, d_a20 * 0.9)
+            rem_move = max(exp_r - monthly_tr, exp_r * 0.35)
+            tgt_10_up = round(current_price + rem_move, 2)
 
-                if only_green and not (current_price > today_open and current_price > prev_close):
-                    continue
+            results.append({
+                "స్టాక్": symbol.replace(".NS", ""),
+                "ప్రస్తుత లో-ఎంట్రీ ధర": current_price,
+                f"{ref_label} Low (సపోర్ట్)": ref_10th_low,
+                f"{ref_label} High": ref_10th_high,
+                "10th High నుండి తేడా (%)": f"{dist_from_10th_high}% (లో ప్రైస్!)",
+                "రెడ్ లైన్ (Proj High)": proj_high,
+                "గ్రీన్ లైన్ (Support)": proj_low,
+                "స్టాప్ లాస్ (10th Low)": ref_10th_low,
+                "10th ATR టార్గెట్": tgt_10_up
+            })
+        except Exception:
+            pass
 
-                # Prev Range at Open Lines
-                half_range = (prev_high - prev_low) / 2.0
-                proj_high = round(today_open + half_range, 2)
-                proj_low = round(today_open - half_range, 2)
-
-                dfd_periods = dfd.index.to_period('M')
-                unique_months = dfd_periods.unique()
-                if len(unique_months) < 2:
-                    continue
-
-                curr_m_df = dfd[dfd_periods == unique_months[-1]]
-                prev_m_df = dfd[dfd_periods == unique_months[-2]]
-
-                if len(prev_m_df) < 10:
-                    continue
-                prev_10th_high = round(float(prev_m_df['High'].iloc[9]), 2)
-                prev_10th_low = round(float(prev_m_df['Low'].iloc[9]), 2)
-
-                # సూత్రం 1: గత నెల 10th క్యాండిల్ పైన ఉండాలి (BULLISH)
-                if current_price <= prev_10th_high:
-                    continue
-
-                curr_day_num = len(curr_m_df)
-                
-                # సూత్రం 2: ఈ నెల 10th క్యాండిల్ స్థితి
-                if curr_day_num >= 10:
-                    curr_10th_high = round(float(curr_m_df['High'].iloc[9]), 2)
-                    curr_10th_low = round(float(curr_m_df['Low'].iloc[9]), 2)
-                    
-                    if current_price <= curr_10th_high:
-                        continue
-                        
-                    break_pct = round(((current_price - curr_10th_high) / curr_10th_high) * 100, 2)
-                    if break_pct > 10.0:
-                        continue
-                        
-                    m_high_10 = float(curr_m_df['High'].iloc[:10].max())
-                    m_low_10 = float(curr_m_df['Low'].iloc[:10].min())
-                    monthly_tr = max(m_high_10, prev_m_close) - min(m_low_10, prev_m_close)
-                    exp_r = d_a20 if d_a5 < (d_a20 * 0.75) else max(d_a5, d_a20 * 0.9)
-                    rem_move = max(exp_r - monthly_tr, exp_r * 0.35)
-                    
-                    tgt_10_up = round(curr_10th_high + rem_move, 2)
-                    sl_level = curr_10th_low
-                    curr_10_txt = f"🔥 ఈ నెల 10th ({curr_10th_high}) పైన బ్రేక్! (+{break_pct}%)"
-                else:
-                    # 10వ రోజు ఇంకా రాకపోతే: గత నెల 10th పైన + ఈ నెల 1st Day హై పైన
-                    day1_high = round(float(curr_m_df['High'].iloc[0]), 2)
-                    if current_price <= day1_high:
-                        continue
-                        
-                    break_pct = round(((current_price - prev_10th_high) / prev_10th_high) * 100, 2)
-                    if break_pct > 10.0:
-                        continue
-                        
-                    m_high_now = float(curr_m_df['High'].max())
-                    m_low_now = float(curr_m_df['Low'].min())
-                    monthly_tr = max(m_high_now, prev_m_close) - min(m_low_now, prev_m_close)
-                    exp_r = d_a20 if d_a5 < (d_a20 * 0.75) else max(d_a5, d_a20 * 0.9)
-                    rem_move = max(exp_r - monthly_tr, exp_r * 0.35)
-                    
-                    tgt_10_up = round(current_price + rem_move, 2)
-                    sl_level = prev_10th_low
-                    curr_10_txt = f"⏳ Day {curr_day_num} (10th ఇంకా రాలేదు | 1st Day {day1_high} పైన)"
-
-                results.append({
-                    "స్టాక్": symbol.replace(".NS", ""),
-                    "ప్రస్తుత ధర": current_price,
-                    "గత నెల 10th High (Bullish)": f"✅ {prev_10th_high}",
-                    "ఈ నెల 10th క్యాండిల్ స్థితి": curr_10_txt,
-                    "రెడ్ లైన్ (Proj High)": proj_high,
-                    "గ్రీన్ లైన్ (Support)": proj_low,
-                    "స్టాప్ లాస్ (10th Low)": sl_level,
-                    "10th ATR టార్గెట్": tgt_10_up
-                })
-            except Exception:
-                pass
-
-        result_df = pd.DataFrame(results)
-        if not result_df.empty:
-            st.success(f"గత నెల 10th క్యాండిల్ పైన బుల్లిష్‌గా ఉన్న {len(result_df)} స్టాక్స్ దొరికాయి!")
-            st.dataframe(result_df, width="stretch", hide_index=True)
-        else:
-            st.warning("ప్రస్తుతం ఈ నియమాలకు సరిపోయే స్టాక్స్ లేవు.")
-
-# --- TAB 2: 2-YEAR HISTORICAL BACKTEST ---
-with tab2:
-    st.subheader("📊 గత 2 సంవత్సరాల (24 నెలల) 10th క్యాండిల్ చరిత్ర పరిశీలన")
+    result_df = pd.DataFrame(results)
+    if not result_df.empty:
+        st.success(f"10th క్యాండిల్ లో-ప్రైస్ దగ్గర సపోర్ట్ తీసుకుని, ఈరోజే పైకి తిరిగిన {len(result_df)} పర్ఫెక్ట్ స్టాక్స్ దొరికాయి!")
+        st.dataframe(result_df, width="stretch", hide_index=True)
+    else:
+        st.warning("ఈరోజు 10th క్యాండిల్ లో-ప్రైస్ వద్ద కొత్తగా పైకి తిరిగిన స్టాక్స్ లేవు (ఆల్రెడీ పెరిగినవి రావు).")
