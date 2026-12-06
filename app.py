@@ -40,7 +40,7 @@ def calc_atr(df, p):
 
 def calc_st(df, p=10, m=3):
     hl2 = (df['High'] + df['Low']) / 2
-    atr = calc_atr(df, p)
+    atr = calc_atr(df, p).fillna(0)
     ub, lb, cl = (hl2 + m * atr).values, (hl2 - m * atr).values, df['Close'].values
     up = np.ones(len(df), dtype=bool)
     for i in range(1, len(df)):
@@ -60,14 +60,15 @@ mode = st.radio("స్కాన్ ఎంచుకోండి:", [
 
 if st.button("🚀 స్టాక్స్ స్కాన్ చేయండి", type="primary"):
     bar = st.progress(0)
-    data_m = yf.download(STOCKS, period="3y", interval="1mo", group_by='ticker', progress=False, threads=True)
-    data_d = yf.download(STOCKS, period="4mo", interval="1d", group_by='ticker', progress=False, threads=True)
+    raw = yf.download(STOCKS, period="2y", interval="1d", group_by='ticker', progress=False, threads=True)
     res = []
     for idx, sym in enumerate(STOCKS):
         bar.progress((idx + 1) / len(STOCKS))
         try:
-            df_m, df_d = data_m[sym].dropna(), data_d[sym].dropna()
-            if len(df_m) < 21 or len(df_d) < 25: continue
+            df_d = raw[sym].dropna()
+            if len(df_d) < 420: continue
+            df_m = df_d.resample('ME').agg({'Open': 'first', 'High': 'max', 'Low': 'min', 'Close': 'last'}).dropna()
+            if len(df_m) < 21: continue
             a5, a20 = round(float(calc_atr(df_m, 5).iloc[-1]), 2), round(float(calc_atr(df_m, 20).iloc[-1]), 2)
             if pd.isna(a5) or pd.isna(a20) or a5 >= a20: continue
             cmp = round(float(df_d['Close'].iloc[-1]), 2)
@@ -76,7 +77,7 @@ if st.button("🚀 స్టాక్స్ స్కాన్ చేయండ�
             gap = round(((ubb - cmp) / cmp) * 100, 2)
             up, lb = calc_st(df_d, 10, 3)
             g1, g2, sl_st = bool(up[-1] and not up[-2]), bool(up[-1] and up[-2] and not up[-3]), round(float(lb[-1]), 2)
-            if mode.startswith("💎") and up[-1] and gap >= 1.5:
+            if mode.startswith("💎") and up[-1] and gap >= 1.0:
                 tag = "🔥 1వ గ్రీన్" if g1 else ("⚡ 2వ గ్రీన్" if g2 else "✅ లో-ప్రైస్")
                 res.append({"స్టాక్": sym[:-3], "ధర": cmp, "BB గ్యాప్": f"+{gap}%", "5M ATR": a5, "20M ATR": a20, "స్థితి": tag, "టార్గెట్ 1": ubb, "టార్గెట్ 2": round(ubb + 0.5*a5, 2), "స్టాప్ లాస్": sl_st})
             elif mode.startswith("🔥") and (g1 or g2):
